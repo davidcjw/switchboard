@@ -1,0 +1,92 @@
+# switchboard production stack: Caddy (TLS) -> gateway -> Ollama.
+#
+# Exposure:
+#   - caddy publishes 80/443 to the host (only these reach the internet).
+#   - gateway and ollama have NO published ports; they are reachable only on the
+#     internal `switchboard` bridge network. Ollama is therefore never directly
+#     reachable from outside the box — only through the gateway.
+#
+# Reboot survival: every long-lived service is `restart: unless-stopped`, and the
+# model pull re-runs idempotently on boot (a present model is a no-op).
+#
+# Copy .env.example to .env and fill it in before `docker compose up -d`.
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    # No `ports:` — intentionally not published. Internal network only.
+    networks:
+      - switchboard
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # One-shot: pull the small chat model once Ollama is up. Idempotent — an
+  # already-present model is a fast no-op, so this is safe on every boot.
+  ollama-pull:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-llama3.2}"]
+    restart: "no"
+    networks:
+      - switchboard
+
+  gateway:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - SWITCHBOARD_CONFIG=/config/switchboard.yaml
+      - SWITCHBOARD_DB=/data/switchboard.db
+      # Real provider keys — sourced from .env, never baked into the image.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - DEEPINFRA_API_KEY=${DEEPINFRA_API_KEY:-}
+    volumes:
+      # Routing config (Ollama pointed at the internal `ollama` service).
+      - ./deploy/switchboard.prod.yaml:/config/switchboard.yaml:ro
+      # SQLite (keys, spend, request log) persists across restarts/redeploys.
+      - gateway-data:/data
+    # No `ports:` — only Caddy reaches the gateway, on the internal network.
+    networks:
+      - switchboard
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - GATEWAY_DOMAIN=${GATEWAY_DOMAIN}
+      - ACME_EMAIL=${ACME_EMAIL}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/security.txt:/srv/well-known/.well-known/security.txt:ro
+      - caddy-data:/data     # ACME certs/keys — persist so restarts don't re-issue
+      - caddy-config:/config
+    networks:
+      - switchboard
+
+networks:
+  switchboard:
+    driver: bridge
+
+volumes:
+  ollama-models:
+  gateway-data:
+  caddy-data:
+  caddy-config:

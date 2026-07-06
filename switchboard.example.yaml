@@ -1,0 +1,28 @@
+# Routing config — copy to switchboard.yaml (or point SWITCHBOARD_CONFIG at it).
+#
+# Each alias maps to an ORDERED list of deployments; requests naming the alias
+# in their `model` field go to the first entry, falling back to each later
+# entry in turn on a retriable upstream failure (429/5xx/timeout). Real
+# provider keys are NEVER written here — `api_key_env` names the environment
+# variable that holds the key.
+aliases:
+  fast:
+    # Primary: self-hosted Ollama. If it's down (e.g. box rebooting), the
+    # request falls back to the hosted DeepInfra deployment below.
+    - provider: ollama
+      model: llama3.2
+      base_url: http://localhost:11434/v1
+    # - provider: deepinfra
+    #   model: meta-llama/Meta-Llama-3.1-8B-Instruct
+    #   base_url: https://api.deepinfra.com/v1/openai
+    #   api_key_env: DEEPINFRA_API_KEY
+  # smart:
+  #   - provider: deepinfra
+  #     model: meta-llama/Meta-Llama-3.1-8B-Instruct
+  #     base_url: https://api.deepinfra.com/v1/openai
+  #     api_key_env: DEEPINFRA_API_KEY
+  # claude:
+  #   - provider: anthropic
+  #     model: claude-3-5-sonnet-20241022
+  #     base_url: https://api.anthropic.com/v1
+  #     api_key_env: ANTHROPIC_API_KEY

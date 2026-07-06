@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Env / secrets — real provider keys live here only
+.env
+.env.*
+!.env.example
+
+# Local data
+*.sqlite3
+*.db
+data/
+
+# Local routing config (machine-specific; switchboard.example.yaml is the template)
+switchboard.yaml
+
+# OS / editor
+.DS_Store

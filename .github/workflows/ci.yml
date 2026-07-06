@@ -1,0 +1,33 @@
+# Adapted from ~/.claude/templates/ci.yml for a Python/uv project.
+# Steps tolerate missing tooling early on (mirrors the template's --if-present
+# spirit) so this one file works from the first commit onward.
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: uv sync --all-extras
+
+      - name: Lint
+        run: uv run ruff check . || [ ! -f pyproject.toml ]
+
+      - name: Typecheck
+        run: |
+          if uv run python -c "import mypy" 2>/dev/null; then uv run mypy .; else echo "mypy not installed — skipping"; fi
+
+      - name: Test
+        run: |
+          if [ -d tests ]; then uv run pytest; else echo "no tests yet — skipping"; fi

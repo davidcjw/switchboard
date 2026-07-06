@@ -1,0 +1,38 @@
+# Caddy fronts the gateway with automatic HTTPS (Let's Encrypt).
+# GATEWAY_DOMAIN / ACME_EMAIL come from the environment (see docker-compose.yml).
+#
+# Caddy provisions + renews the cert on its own; port 80 must stay open for the
+# ACME HTTP challenge and the http->https redirect.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$GATEWAY_DOMAIN} {
+	encode zstd gzip
+
+	# Transport/fingerprinting hardening at the edge (defense in depth — the
+	# gateway sets its own Cache-Control/X-Content-Type-Options/Referrer-Policy,
+	# but only Caddy can strip uvicorn's Server header and add HSTS/frame-deny).
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# Disclosure contact (RFC 9116) — no admin UI to guard, but a fixed public
+	# money-spending endpoint should still have a reporting channel. Served as
+	# a static file (mounted read-only by docker-compose) rather than inlined,
+	# since Caddyfile string directives don't reliably carry multi-line bodies.
+	handle /.well-known/security.txt {
+		root * /srv/well-known
+		file_server
+	}
+
+	# All traffic proxied to the gateway on the internal network. The gateway
+	# owns auth (virtual keys), rate limits, and budgets — Caddy is TLS + proxy.
+	reverse_proxy gateway:8000 {
+		# Streaming (SSE) must flush chunk-by-chunk, not buffer.
+		flush_interval -1
+	}
+}
